@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="header">
+    <h1><i class="fas fa-list-ul"></i> Activity Logs</h1>
+    <div style="display: flex; gap: 1rem;">
+        <input type="text" id="logSearch" placeholder="Search logs..." style="width: 250px;">
+        <select id="typeFilter" style="width: 150px;">
+            <option value="">All Types</option>
+            <option value="alert">Alerts</option>
+            <option value="info">Information</option>
+            <option value="warning">Warnings</option>
+        </select>
+    </div>
+</div>
+
+<div class="card animate-fade">
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Type</th>
+                    <th>Action</th>
+                    <th>Message</th>
+                    <th>Process</th>
+                    <th>PID</th>
+                </tr>
+            </thead>
+            <tbody id="logs-body">
+                <!-- Data populated via JS -->
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    async function loadLogs() {
+        const search = document.getElementById('logSearch').value;
+        const type = document.getElementById('typeFilter').value;
+        const url = `/api/logs?limit=50&search=${encodeURIComponent(search)}&type=${type}`;
+        
+        const res = await fetch(url);
+        const data = await res.json();
+        
+        const body = document.getElementById('logs-body');
+        body.innerHTML = '';
+        
+        data.reverse().forEach(log => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td>${log.timestamp}</td>
+                <td><span class="badge badge-${log.type}">${log.type}</span></td>
+                <td>${log.action}</td>
+                <td>${log.message}</td>
+                <td>${log.process_name || 'N/A'}</td>
+                <td>${log.pid || 'N/A'}</td>
+            `;
+            body.appendChild(row);
+        });
+    }
+
+    document.getElementById('logSearch').addEventListener('input', loadLogs);
+    document.getElementById('typeFilter').addEventListener('change', loadLogs);
+    
+    loadLogs();
+</script>
+{% endblock %}

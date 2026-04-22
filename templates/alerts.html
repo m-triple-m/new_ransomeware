@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="header">
+    <h1><i class="fas fa-exclamation-triangle"></i> Security Alerts</h1>
+    <span class="badge badge-alert" id="alert-count">0 Active</span>
+</div>
+
+<div id="alerts-container">
+    <!-- Alerts populated via JS -->
+</div>
+
+<script>
+    async function loadAlerts() {
+        const res = await fetch('/api/logs?type=alert&limit=20');
+        const data = await res.json();
+        
+        const container = document.getElementById('alerts-container');
+        const countBadge = document.getElementById('alert-count');
+        
+        container.innerHTML = '';
+        countBadge.innerText = `${data.length} Active`;
+        
+        if (data.length === 0) {
+            container.innerHTML = `
+                <div class="card animate-fade" style="text-align: center; padding: 4rem;">
+                    <i class="fas fa-check-circle" style="font-size: 4rem; color: var(--success); margin-bottom: 1rem;"></i>
+                    <h2 style="color: var(--text-secondary);">No security threats detected</h2>
+                    <p style="color: var(--text-secondary);">System is operating within normal parameters.</p>
+                </div>
+            `;
+            return;
+        }
+
+        data.reverse().forEach(alert => {
+            const card = document.createElement('div');
+            card.className = 'card animate-fade';
+            card.style.marginBottom = '1.5rem';
+            card.style.borderLeft = '4px solid var(--danger)';
+            
+            card.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                    <div>
+                        <h3 style="color: var(--danger); margin-bottom: 0.5rem;">${alert.message}</h3>
+                        <p style="font-size: 0.9rem; color: var(--text-secondary);">
+                            <i class="fas fa-file-alt"></i> ${alert.file_path}
+                        </p>
+                        <div style="margin-top: 1rem; display: flex; gap: 2rem;">
+                            <span><strong>Process:</strong> ${alert.process_name}</span>
+                            <span><strong>PID:</strong> ${alert.pid}</span>
+                            <span><strong>Time:</strong> ${alert.timestamp}</span>
+                        </div>
+                    </div>
+                    <div style="text-align: right;">
+                        <span class="badge badge-alert">CRITICAL</span>
+                        <div style="margin-top: 1rem;">
+                            <button class="btn btn-secondary" style="font-size: 0.8rem;" onclick="dismissAlert(this)">Dismiss</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            container.appendChild(card);
+        });
+    }
+
+    function dismissAlert(btn) {
+        const card = btn.closest('.card');
+        card.style.opacity = '0';
+        setTimeout(() => {
+            card.remove();
+            const countBadge = document.getElementById('alert-count');
+            const current = parseInt(countBadge.innerText);
+            countBadge.innerText = `${current - 1} Active`;
+        }, 300);
+    }
+
+    loadAlerts();
+</script>
+{% endblock %}

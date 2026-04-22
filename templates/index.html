@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DefendX | Ransomware Monitor</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header>
+        <h1>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            DefendX Monitor
+        </h1>
+        <div class="status-badge" style="{% if auto_suspend %}color: var(--accent-green);{% else %}color: var(--accent-blue); background: rgba(56, 189, 248, 0.1);{% endif %}">
+            <div class="dot" style="{% if not auto_suspend %}background: var(--accent-blue); box-shadow: 0 0 10px var(--accent-blue);{% endif %}"></div>
+            {{ 'Active Defense: ENABLED' if auto_suspend else 'Monitoring Mode: LOG ONLY' }}
+        </div>
+    </header>
+
+    <div class="settings-strip">
+        <label for="target-input" style="font-size: 0.875rem; font-weight: 600; color: var(--text-secondary);">Target Folder</label>
+        <input type="text" id="target-input" value="{{ current_folder }}">
+        <button onclick="updateTarget()">Apply Target</button>
+    </div>
+
+    <main>
+        <!-- Left Column: Activity Feed -->
+        <section class="card">
+            <div class="card-header">
+                Live Activity Feed
+            </div>
+            <div class="feed-container" id="feed">
+                <!-- Events will stream here -->
+                <div class="empty-state" id="empty-feed">Listening for filesystem events...</div>
+            </div>
+        </section>
+
+        <!-- Right Column: Hostile Processes -->
+        <section class="card">
+            <div class="card-header" style="color: var(--accent-red);">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 8px; vertical-align: middle;">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                Identified Threats
+            </div>
+            <div class="process-list" id="process-list">
+                <!-- Detected processes will appear here -->
+                <div class="empty-state" id="empty-processes">No suspicious processes detected.</div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const feed = document.getElementById('feed');
+        const emptyFeed = document.getElementById('empty-feed');
+        const processList = document.getElementById('process-list');
+        const emptyProcesses = document.getElementById('empty-processes');
+        
+        // Track suspicious processes to avoid duplicates and update count
+        const suspiciousProcesses = {};
+
+        function renderEvent(data) {
+            // Remove empty state if present
+            if (emptyFeed) emptyFeed.style.display = 'none';
+
+            // Create Event Node
+            const isAlert = data.type === 'alert';
+            const node = document.createElement('div');
+            node.className = `event ${isAlert ? 'alert' : ''}`;
+            
+            // Format extra details if present (like entropy score)
+            let extraHtml = '';
+            if (data.entropy) {
+                extraHtml = `<span style="color:var(--accent-red); margin-left: 10px;">Entropy: ${data.entropy.toFixed(2)}</span>`;
+            }
+
+            // Fallback PID Text
+            const pidText = data.pid ? `PID: ${data.pid} (${data.process_name})` : "Unidentified Process";
+
+            node.innerHTML = `
+                <div class="event-header">
+                    <span class="event-type type-${data.type}">${data.action}</span>
+                    <span>${data.timestamp}</span>
+                </div>
+                <div class="event-message">${data.message}</div>
+                <div class="event-meta">
+                    <span>${pidText}</span>
+                    ${extraHtml}
+                </div>
+            `;
+            
+            // Prepend so newest is on top
+            feed.prepend(node);
+            
+            // Limit event feed size to prevent DOM overload
+            if (feed.children.length > 100) {
+                feed.lastElementChild.remove();
+            }
+
+            // If it's an alert with a PID, track it in the sidebar
+            if (isAlert && data.pid && data.pid !== null) {
+                updateProcessList(data.pid, data.process_name);
+            }
+        }
+
+        // Parse and render incoming SSE events
+        const eventSource = new EventSource("/stream");
+        
+        eventSource.onmessage = function(e) {
+            renderEvent(JSON.parse(e.data));
+        };
+        
+        // Load initial historical logs from DB
+        fetch('/api/logs')
+            .then(res => res.json())
+            .then(logs => {
+                logs.forEach(log => renderEvent(log));
+            })
+            .catch(err => console.error("Error loading logs from DB:", err));
+
+        function updateProcessList(pid, name) {
+            if (emptyProcesses) emptyProcesses.style.display = 'none';
+
+            if (suspiciousProcesses[pid]) {
+                // Update count
+                suspiciousProcesses[pid].count++;
+                document.getElementById(`count-${pid}`).innerText = suspiciousProcesses[pid].count;
+            } else {
+                // Add new process card
+                suspiciousProcesses[pid] = { name: name, count: 1 };
+                
+                const pNode = document.createElement('div');
+                pNode.className = 'process-item';
+                pNode.innerHTML = `
+                    <div class="process-icon">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect>
+                            <rect x="9" y="9" width="6" height="6"></rect>
+                            <line x1="9" y1="1" x2="9" y2="4"></line>
+                            <line x1="15" y1="1" x2="15" y2="4"></line>
+                            <line x1="9" y1="20" x2="9" y2="23"></line>
+                            <line x1="15" y1="20" x2="15" y2="23"></line>
+                            <line x1="20" y1="9" x2="23" y2="9"></line>
+                            <line x1="20" y1="14" x2="23" y2="14"></line>
+                            <line x1="1" y1="9" x2="4" y2="9"></line>
+                            <line x1="1" y1="14" x2="4" y2="14"></line>
+                        </svg>
+                    </div>
+                    <div class="process-details">
+                        <div class="process-name">${name}</div>
+                        <div class="process-pid">PID: ${pid}</div>
+                    </div>
+                    <div class="process-count" id="count-${pid}">1</div>
+                `;
+                processList.prepend(pNode);
+            }
+        }
+
+        async function updateTarget() {
+            const inputField = document.getElementById('target-input');
+            const btn = inputField.nextElementSibling;
+            const newFolder = inputField.value.trim();
+            
+            if (!newFolder) return;
+            
+            btn.innerText = "Applying...";
+            btn.style.opacity = "0.7";
+            
+            try {
+                const response = await fetch('/api/target', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ folder: newFolder })
+                });
+                
+                const result = await response.json();
+                
+                if (!response.ok) {
+                    alert("Failed to update target: " + (result.error || "Unknown error"));
+                } else {
+                    inputField.value = result.folder;
+                    
+                    // Clear UI logic: Reset feed and process lists so old folder events don't pollute
+                    feed.innerHTML = '';
+                    processList.innerHTML = '';
+                    Object.keys(suspiciousProcesses).forEach(k => delete suspiciousProcesses[k]);
+                }
+            } catch (err) {
+                alert("Network error: " + err);
+            } finally {
+                btn.innerText = "Apply Target";
+                btn.style.opacity = "1";
+            }
+        }
+    </script>
+</body>
+</html>
